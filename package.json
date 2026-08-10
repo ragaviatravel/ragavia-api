@@ -1,0 +1,22 @@
+{
+  "name": "ragavia-api-root",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/api",
+    "packages/db",
+    "packages/auth",
+    "packages/types",
+    "packages/utils"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspaces --if-present",
+    "build:packages": "npm run build --workspace=@ragavia/types --workspace=@ragavia/utils --workspace=@ragavia/db --workspace=@ragavia/auth",
+    "build": "npm run build:packages && npm run build --workspace=api",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0",
+    "prettier": "^3.0.0"
+  }
+}

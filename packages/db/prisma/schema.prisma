@@ -1,0 +1,765 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum RoleType {
+  SUPER_ADMIN
+  ADMIN
+  CUSTOMER
+  MERCHANT_OWNER
+  MERCHANT_STAFF
+  B2B_PARTNER
+}
+
+model User {
+  id             String           @id @default(uuid()) @db.Uuid
+  email          String           @unique
+  passwordHash   String
+  isActive       Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  deletedAt      DateTime?
+
+  roles          UserRole[]
+  sessions       Session[]
+  auditLogs      AuditLog[]
+  customerProfile CustomerProfile?
+  merchantProfile MerchantProfile?
+  b2bProfile      B2BProfile?
+  bookings           Booking[]        @relation(name: "CustomerBookings")
+  performedHistories BookingHistory[] @relation(name: "PerformedHistories")
+  memberships        Membership[]
+  redemptions        MerchantRedemption[] @relation(name: "MerchantRedemptions")
+
+  @@index([email])
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  name        String           @unique
+  code        RoleType         @unique
+  description String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  deletedAt   DateTime?
+
+  users       UserRole[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  name        String           @unique
+  code        String           @unique
+  description String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  deletedAt   DateTime?
+
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  id           String     @id @default(uuid()) @db.Uuid
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+model UserRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  roleId    String   @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+}
+
+model Session {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  refreshToken String    @unique
+  ipAddress    String?
+  userAgent    String?
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model CustomerProfile {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @unique @db.Uuid
+  phoneNumber      String?
+  membershipNumber String?   @unique
+  membershipTier   String    @default("BRONZE")
+  agentId          String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agent            B2BProfile? @relation(fields: [agentId], references: [id])
+}
+
+enum MerchantStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model MerchantProfile {
+  id                 String         @id @default(uuid()) @db.Uuid
+  userId             String         @unique @db.Uuid
+  businessName       String
+  businessRegNumber  String?
+  merchantType       String
+  status             MerchantStatus @default(PENDING)
+  parentId           String?        @db.Uuid
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  deletedAt          DateTime?
+
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent             MerchantProfile? @relation("MerchantStaff", fields: [parentId], references: [id])
+  staff              MerchantProfile[] @relation("MerchantStaff")
+  redemptions        MerchantRedemption[]
+  commissions        MerchantCommission[]
+}
+
+enum B2BStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model B2BProfile {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @unique @db.Uuid
+  companyName       String
+  companyRegNumber  String?
+  creditLimit       Decimal   @default(0.00) @db.Decimal(12, 2)
+  creditBalance     Decimal   @default(0.00) @db.Decimal(12, 2)
+  commissionRate    Decimal   @default(10.00) @db.Decimal(5, 2)
+  status            B2BStatus @default(ACTIVE)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
+
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customers         CustomerProfile[]
+  bookings          Booking[]
+  commissions       AgentCommission[]
+  settlements       CommissionSettlement[]
+  activityLogs      AgentActivityLog[]
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @db.Uuid
+  action    String
+  details   String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+enum PackageType {
+  OWN
+  PARTNER
+}
+
+enum PackageStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum BookingStatus {
+  OPEN
+  CLOSED
+  FULL
+}
+
+model Category {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String    @unique
+  slug         String    @unique
+  description  String?   @db.Text
+  icon         String?
+  coverImage   String?
+  status       String    @default("ACTIVE")
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  packages     Package[]
+
+  @@index([isActive])
+}
+
+model Country {
+  id             String    @id @default(uuid()) @db.Uuid
+  name           String    @unique
+  code           String?
+  coverImage     String?
+  status         String    @default("ACTIVE")
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  states       State[]
+  cities       City[]
+  destinations Destination[]
+
+  @@index([isActive])
+}
+
+model State {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String
+  countryId    String    @db.Uuid
+  coverImage   String?
+  status       String    @default("ACTIVE")
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  country      Country       @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  cities       City[]
+  destinations Destination[]
+
+  @@unique([name, countryId])
+  @@index([countryId])
+  @@index([isActive])
+}
+
+model City {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String
+  countryId    String    @db.Uuid
+  stateId      String    @db.Uuid
+  coverImage   String?
+  status       String    @default("ACTIVE")
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  country      Country       @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  state        State         @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  destinations Destination[]
+
+  @@unique([name, stateId])
+  @@index([stateId])
+  @@index([countryId])
+  @@index([isActive])
+}
+
+model Destination {
+  id               String    @id @default(uuid()) @db.Uuid
+  name             String
+  slug             String?   @unique
+  shortDescription String?   @db.Text
+  coverImage       String?
+  details          Json?
+  countryId        String    @db.Uuid
+  stateId          String    @db.Uuid
+  cityId           String?   @db.Uuid
+  isActive         Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  country  Country   @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  state    State     @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  city     City?     @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  packages Package[]
+
+  @@index([countryId])
+  @@index([stateId])
+  @@index([cityId])
+  @@index([isActive])
+}
+
+model Package {
+  id                 String               @id @default(uuid()) @db.Uuid
+  name               String
+  code               String               @unique
+  categoryId         String               @db.Uuid
+  destinationId      String               @db.Uuid
+  durationDays       Int
+  durationNights     Int
+  description        String               @db.Text
+  departureLocation  String?
+  arrivalLocation    String?
+  transportation     String?
+  accommodation      String?
+  mealPlan           String?
+  importantNotes     String?              @db.Text
+  packageType        PackageType          @default(OWN)
+  isFeatured         Boolean              @default(false)
+  displayOrder       Int                  @default(0)
+  isActive           Boolean              @default(true)
+  status             PackageStatus        @default(DRAFT)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  deletedAt          DateTime?
+
+  category     Category              @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  destination  Destination           @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+  pricing      PackagePricing?
+  availability PackageAvailability[]
+  images       PackageGallery[]
+  itineraries  PackageItinerary[]
+  inclusions   PackageInclusion[]
+  exclusions   PackageExclusion[]
+  bookings     Booking[]
+  memberships  Membership[]
+
+  @@index([categoryId])
+  @@index([destinationId])
+  @@index([code])
+}
+
+model PackagePricing {
+  id            String    @id @default(uuid()) @db.Uuid
+  packageId     String    @unique @db.Uuid
+  adultPrice    Decimal   @db.Decimal(12, 2)
+  childPrice    Decimal   @db.Decimal(12, 2)
+  infantPrice   Decimal   @db.Decimal(12, 2)
+  currency      String    @default("USD")
+  discountPrice Decimal?  @db.Decimal(12, 2)
+  tax           Decimal?  @db.Decimal(12, 2)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  package Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+}
+
+model PackageItinerary {
+  id          String    @id @default(uuid()) @db.Uuid
+  packageId   String    @db.Uuid
+  day         Int
+  title       String
+  description String    @db.Text
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  package Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@unique([packageId, day])
+  @@index([packageId])
+}
+
+model PackageInclusion {
+  id        String   @id @default(uuid()) @db.Uuid
+  packageId String   @db.Uuid
+  content   String
+  createdAt DateTime @default(now())
+
+  package Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@index([packageId])
+}
+
+model PackageExclusion {
+  id        String   @id @default(uuid()) @db.Uuid
+  packageId String   @db.Uuid
+  content   String
+  createdAt DateTime @default(now())
+
+  package Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@index([packageId])
+}
+
+model PackageGallery {
+  id        String    @id @default(uuid()) @db.Uuid
+  packageId String    @db.Uuid
+  url       String
+  isCover   Boolean   @default(false)
+  order     Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  package Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@index([packageId])
+}
+
+model PackageAvailability {
+  id             String        @id @default(uuid()) @db.Uuid
+  packageId      String        @db.Uuid
+  availableFrom  DateTime
+  availableUntil DateTime
+  seatsAvailable Int
+  minSeats       Int           @default(1)
+  bookingStatus  BookingStatus @default(OPEN)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+
+  package Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@index([packageId])
+}
+
+enum BookingState {
+  DRAFT
+  PENDING_PAYMENT
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+model Booking {
+  id            String         @id @default(uuid()) @db.Uuid
+  bookingNumber String         @unique
+  packageId     String         @db.Uuid
+  customerId    String         @db.Uuid
+  bookingDate   DateTime       @default(now())
+  travelDate    DateTime
+  adultCount    Int            @default(1)
+  childCount    Int            @default(0)
+  infantCount   Int            @default(0)
+  status        BookingState   @default(DRAFT)
+  paymentStatus PaymentStatus  @default(PENDING)
+  notes         String?        @db.Text
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  deletedAt     DateTime?
+
+  package       Package            @relation(fields: [packageId], references: [id])
+  customer      User               @relation(name: "CustomerBookings", fields: [customerId], references: [id])
+  travellers    BookingTraveller[]
+  price         BookingPrice?
+  history       BookingHistory[]
+  payments      PaymentTransaction[]
+  paymentLogs   PaymentLog[]
+  membership    Membership?
+  agentId       String?            @db.Uuid
+  agent         B2BProfile?        @relation(fields: [agentId], references: [id])
+  agentCommission AgentCommission?
+
+  @@index([customerId])
+  @@index([packageId])
+  @@index([bookingNumber])
+  @@index([status])
+}
+
+model BookingTraveller {
+  id             String    @id @default(uuid()) @db.Uuid
+  bookingId      String    @db.Uuid
+  fullName       String
+  dateOfBirth    DateTime
+  gender         String
+  passportNumber String?
+  nationality    String?
+  contactNumber  String?
+  email          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  booking        Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+}
+
+model BookingPrice {
+  id           String    @id @default(uuid()) @db.Uuid
+  bookingId    String    @unique @db.Uuid
+  packageTotal Decimal   @db.Decimal(12, 2)
+  adultCost    Decimal   @db.Decimal(12, 2)
+  childCost    Decimal   @db.Decimal(12, 2)
+  infantCost   Decimal   @db.Decimal(12, 2)
+  taxes        Decimal   @default(0.0) @db.Decimal(12, 2)
+  discounts    Decimal   @default(0.0) @db.Decimal(12, 2)
+  grandTotal   Decimal   @db.Decimal(12, 2)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  booking      Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+}
+
+model BookingHistory {
+  id            String        @id @default(uuid()) @db.Uuid
+  bookingId     String        @db.Uuid
+  status        BookingState
+  paymentStatus PaymentStatus
+  action        String
+  notes         String?       @db.Text
+  performedById String?       @db.Uuid
+  createdAt     DateTime      @default(now())
+
+  booking       Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  performedBy   User?         @relation(name: "PerformedHistories", fields: [performedById], references: [id], onDelete: SetNull)
+
+  @@index([bookingId])
+}
+
+model PaymentTransaction {
+  id              String             @id @default(uuid()) @db.Uuid
+  bookingId       String             @db.Uuid
+  transactionRef  String             @unique
+  gatewayRef      String?            @unique
+  amount          Decimal            @db.Decimal(12, 2)
+  currency        String             @default("USD")
+  paymentMethod   String
+  status          PaymentStatus      @default(PENDING)
+  gatewayResponse Json?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  booking         Booking            @relation(fields: [bookingId], references: [id])
+  logs            PaymentLog[]
+
+  @@index([bookingId])
+  @@index([transactionRef])
+  @@index([status])
+}
+
+model PaymentLog {
+  id            String              @id @default(uuid()) @db.Uuid
+  transactionId String?             @db.Uuid
+  bookingId     String?             @db.Uuid
+  action        String
+  level         String
+  message       String
+  details       String?             @db.Text
+  createdAt     DateTime            @default(now())
+
+  transaction   PaymentTransaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  booking       Booking?            @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([transactionId])
+  @@index([bookingId])
+  @@index([createdAt])
+}
+
+model PaymentWebhook {
+  id           String    @id @default(uuid()) @db.Uuid
+  payload      Json
+  headers      Json?
+  status       String    @default("PENDING")
+  errorMessage String?   @db.Text
+  processedAt  DateTime?
+  createdAt    DateTime  @default(now())
+}
+
+enum MembershipStatus {
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  CANCELLED
+}
+
+model Membership {
+  id               String              @id @default(uuid()) @db.Uuid
+  membershipNumber String              @unique
+  customerId       String              @db.Uuid
+  bookingId        String              @unique @db.Uuid
+  packageId        String              @db.Uuid
+  qrCode           String              @db.Text
+  status           MembershipStatus    @default(ACTIVE)
+  issueDate        DateTime            @default(now())
+  expiryDate       DateTime
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  deletedAt        DateTime?
+
+  customer         User                @relation(fields: [customerId], references: [id])
+  booking          Booking             @relation(fields: [bookingId], references: [id])
+  package          Package             @relation(fields: [packageId], references: [id])
+  history          MembershipHistory[]
+  qrScanLogs       QRScanLog[]
+  redemptions      MerchantRedemption[]
+
+  @@index([customerId])
+  @@index([bookingId])
+  @@index([status])
+}
+
+model MembershipHistory {
+  id            String           @id @default(uuid()) @db.Uuid
+  membershipId  String           @db.Uuid
+  status        MembershipStatus
+  action        String
+  notes         String?          @db.Text
+  performedById String?          @db.Uuid
+  createdAt     DateTime         @default(now())
+
+  membership    Membership       @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([membershipId])
+}
+
+model QRScanLog {
+  id           String     @id @default(uuid()) @db.Uuid
+  membershipId String     @db.Uuid
+  scannedById  String?    @db.Uuid
+  scanTime     DateTime   @default(now())
+  status       String
+  notes        String?    @db.Text
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([membershipId])
+}
+
+model MerchantRedemption {
+  id             String              @id @default(uuid()) @db.Uuid
+  membershipId   String              @db.Uuid
+  merchantId     String              @db.Uuid
+  redeemedById   String              @db.Uuid
+  billAmount     Decimal             @db.Decimal(12, 2)
+  discountType   String              // PERCENTAGE, FIXED_AMOUNT
+  discountValue  Decimal             @db.Decimal(12, 2)
+  discountAmount Decimal             @db.Decimal(12, 2)
+  finalAmount    Decimal             @db.Decimal(12, 2)
+  notes          String?             @db.Text
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  deletedAt      DateTime?
+
+  membership     Membership          @relation(fields: [membershipId], references: [id])
+  merchant       MerchantProfile     @relation(fields: [merchantId], references: [id])
+  redeemedBy     User                @relation(name: "MerchantRedemptions", fields: [redeemedById], references: [id])
+  commission     MerchantCommission?
+
+  @@index([membershipId])
+  @@index([merchantId])
+  @@index([createdAt])
+}
+
+model MerchantCommission {
+  id           String             @id @default(uuid()) @db.Uuid
+  redemptionId String             @unique @db.Uuid
+  merchantId   String             @db.Uuid
+  rate         Decimal            @db.Decimal(5, 2)
+  amount       Decimal            @db.Decimal(12, 2)
+  status       String             @default("PENDING") // PENDING, PAID, CANCELLED
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  deletedAt    DateTime?
+
+  redemption   MerchantRedemption @relation(fields: [redemptionId], references: [id], onDelete: Cascade)
+  merchant     MerchantProfile    @relation(fields: [merchantId], references: [id])
+
+  @@index([merchantId])
+  @@index([redemptionId])
+  @@index([createdAt])
+}
+
+model AgentCommission {
+  id              String               @id @default(uuid()) @db.Uuid
+  bookingId       String               @unique @db.Uuid
+  agentId         String               @db.Uuid
+  rate            Decimal              @db.Decimal(5, 2)
+  amount          Decimal              @db.Decimal(12, 2)
+  status          String               @default("PENDING") // PENDING, APPROVED, PAID
+  calculationType String               @default("PERCENTAGE") // PERCENTAGE, FIXED_AMOUNT, PROMOTIONAL
+  notes           String?              @db.Text
+  settlementId    String?              @db.Uuid
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  deletedAt       DateTime?
+
+  booking         Booking              @relation(fields: [bookingId], references: [id])
+  agent           B2BProfile           @relation(fields: [agentId], references: [id])
+  settlement      CommissionSettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
+
+  @@index([agentId])
+  @@index([status])
+}
+
+model CommissionSettlement {
+  id               String            @id @default(uuid()) @db.Uuid
+  agentId          String            @db.Uuid
+  settlementNumber String            @unique
+  totalAmount      Decimal           @db.Decimal(12, 2)
+  paymentMethod    String            // BANK_TRANSFER, CHEQUE, CASH
+  status           String            @default("PENDING") // PENDING, PAID
+  notes            String?           @db.Text
+  processedAt      DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  deletedAt        DateTime?
+
+  agent            B2BProfile        @relation(fields: [agentId], references: [id])
+  commissions      AgentCommission[]
+
+  @@index([agentId])
+}
+
+model AgentActivityLog {
+  id        String     @id @default(uuid()) @db.Uuid
+  agentId   String     @db.Uuid
+  action    String
+  details   String?    @db.Text
+  createdAt DateTime   @default(now())
+
+  agent     B2BProfile @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId])
+}
+
+model SystemSetting {
+  id        String   @id @default(uuid()) @db.Uuid
+  key       String   @unique
+  value     String   @db.Text
+  isSecret  Boolean  @default(false)
+  category  String   @default("GENERAL")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model BackupLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  filename   String
+  backupType String   
+  sizeBytes  BigInt
+  status     String   
+  error      String?  @db.Text
+  createdAt  DateTime @default(now())
+}

@@ -6,13 +6,15 @@ import { execSync } from 'child_process';
 
 @Injectable()
 export class HealthService {
-  private redisClient: Redis;
+  private redisClient: Redis | null = null;
 
   constructor(private prisma: PrismaService) {
-    this.redisClient = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
-      maxRetriesPerRequest: 1,
-      retryStrategy: () => null, // Do not auto-reconnect indefinitely if down
-    });
+    if (process.env.REDIS_URL) {
+      this.redisClient = new Redis(process.env.REDIS_URL, {
+        maxRetriesPerRequest: 1,
+        retryStrategy: () => null, // Do not auto-reconnect indefinitely if down
+      });
+    }
   }
 
   async getHealthMetrics() {
@@ -29,14 +31,18 @@ export class HealthService {
     }
 
     // 2. Check Redis Status
-    let redisStatus = 'DOWN';
-    try {
-      const res = await this.redisClient.ping();
-      if (res === 'PONG') {
-        redisStatus = 'UP';
+    let redisStatus = 'NOT_CONFIGURED';
+    if (this.redisClient) {
+      try {
+        const res = await this.redisClient.ping();
+        if (res === 'PONG') {
+          redisStatus = 'UP';
+        } else {
+          redisStatus = 'DOWN';
+        }
+      } catch (e) {
+        redisStatus = 'DOWN';
       }
-    } catch (e) {
-      redisStatus = 'DOWN';
     }
 
     // 3. System Memory

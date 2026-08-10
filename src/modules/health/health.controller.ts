@@ -16,7 +16,7 @@ export class HealthController {
   @ApiOperation({ summary: 'Public health status verification for DevOps container checks' })
   async getPublicHealth() {
     const metrics = await this.healthService.getHealthMetrics();
-    const isUp = metrics.database.status === 'UP' && metrics.redis.status === 'UP';
+    const isUp = metrics.database.status === 'UP';
     return {
       status: isUp ? 'UP' : 'DOWN',
       timestamp: new Date().toISOString(),

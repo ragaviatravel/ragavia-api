@@ -22,6 +22,9 @@ export class BaliBankGatewayService implements PaymentGateway {
 
   constructor() {
     this.webhookSecret = process.env.BALIBANK_WEBHOOK_SECRET || 'balibank-dev-webhook-secret-key';
+    if (process.env.NODE_ENV === 'production' && !process.env.NEXT_PUBLIC_APP_URL) {
+      throw new Error('NEXT_PUBLIC_APP_URL environment variable is required in production');
+    }
     this.frontendBaseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3001';
   }
 
